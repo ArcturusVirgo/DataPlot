@@ -1,29 +1,8 @@
-"""参数表共用的插值和结果组织，不依赖 SciPy 或 Matplotlib。"""
+"""仅依赖 NumPy 的多维参数网格插值，不绑定具体物理量或数据容器。"""
+
+from itertools import product
 
 import numpy as np
-
-
-_PARAMETERS = ("temperature", "mass_density")
-
-
-def _field(table, name):
-    if name not in table.fields:
-        raise KeyError(f"数据表中没有物理量 {name!r}")
-    data = table.get_field(name)
-    if not any(dim in data.dims for dim in _PARAMETERS):
-        raise ValueError(f"{name} 不包含温度或质量密度维度，不能按状态查询")
-    if not np.issubdtype(data.values.dtype, np.number) or np.iscomplexobj(data.values):
-        raise ValueError(f"{name} 必须是实数物理量")
-    return data
-
-
-def _scalar(value, name):
-    if np.iscomplexobj(value):
-        raise ValueError(f"{name} 必须是有限实数标量")
-    value = np.asarray(value, dtype=float)
-    if value.ndim != 0 or not np.isfinite(value):
-        raise ValueError(f"{name} 必须是有限实数标量")
-    return float(value)
 
 
 def _axis_weights(grid, requested, name, coordinate_scale, bounds):
@@ -55,116 +34,71 @@ def _axis_weights(grid, requested, name, coordinate_scale, bounds):
     return lower, upper, weight, actual
 
 
-def _blend(lower, upper, weight):
-    """线性加权；权重为零的端点不参与，避免 0*NaN 污染原始网格值。"""
-    shape = np.broadcast_shapes(np.shape(lower), np.shape(upper), weight.shape)
-    result = np.zeros(shape, dtype=float)
-    term = np.zeros(shape, dtype=float)
-    np.multiply(lower, 1 - weight, out=result, where=weight != 1)
-    np.multiply(upper, weight, out=term, where=weight != 0)
-    return result + term
+def _interpolate(values, dims, axes, query, *, coordinate_scale="linear", bounds="raise"):
+    """在调用者指定的坐标轴上执行多线性插值。
 
+    values 为实数数组，
+    dims 按数组维度顺序给出名称。axes 是 {维度名:一维坐标数组}，
+    query 是 {查询维度名: 标量或可广播的数组}，且不能为空。
 
-def _interpolate(table, data, temperature, mass_density, coordinate_scale, bounds):
+    只有 query 指定的维度参与插值，其余维度按原顺序完整保留。
+
+    返回 (数值数组, 保留维度名称, 实际查询坐标)。数值形状为查询数组的
+    广播形状加保留维度的形状。查询轴不在 dims 中时，该方向按常量处理，
+    但仍检查该坐标的边界与取对数条件。
+    """
+    # 检查插值坐标类型
     if coordinate_scale not in ("linear", "log"):
         raise ValueError("coordinate_scale 应为 'linear' 或 'log'")
+    # 检查插值边界行为
     if bounds not in ("raise", "clip"):
         raise ValueError("bounds 应为 'raise' 或 'clip'")
-    requested = np.broadcast_arrays(temperature, mass_density)
-    brackets = [
-        _axis_weights(table[name], query, name, coordinate_scale, bounds)
-        for name, query in zip(_PARAMETERS, requested)
-    ]
-
-    # 将参数维度移到前两维，其他维度（能群、元素等）保持原顺序。
-    present = tuple(name for name in _PARAMETERS if name in data.dims)
-    remaining = tuple(name for name in data.dims if name not in _PARAMETERS)
-    order = tuple(data.dims.index(name) for name in (*present, *remaining))
-    values = np.transpose(np.asarray(data.values, dtype=float), order)
-    for axis, name in enumerate(_PARAMETERS):
-        if name not in present:
-            values = np.expand_dims(values, axis=axis)
-            _, _, _, actual = brackets[axis]
-            index = np.zeros(actual.shape, dtype=int)
-            brackets[axis] = (index, index, np.zeros(actual.shape), actual)
-
-    it0, it1, wt, actual_t = brackets[0]
-    ir0, ir1, wr, actual_rho = brackets[1]
-    trailing = (1,) * len(remaining)
-    wt = np.asarray(wt).reshape(np.shape(wt) + trailing)
-    wr = np.asarray(wr).reshape(np.shape(wr) + trailing)
-    low_density = _blend(values[it0, ir0], values[it1, ir0], wt)
-    high_density = _blend(values[it0, ir1], values[it1, ir1], wt)
-    result = _blend(low_density, high_density, wr)
-    return result, remaining, {"temperature": actual_t, "mass_density": actual_rho}
-
-
-def _coordinate(value):
-    value = np.asarray(value)
-    return value.item() if value.ndim == 0 else value.copy()
-
-
-def _result(table, name, data, values, dims, coordinates, requested, coordinate_scale, bounds):
-    coordinates = {key: _coordinate(value) for key, value in coordinates.items()}
-    for dim in dims:
-        if dim not in coordinates:
-            coordinates[dim] = table[dim].copy()
-    return {
-        "field": name,
-        "values": np.array(values, copy=True),
-        "dims": tuple(dims),
-        "unit": data.unit,
-        "description": data.description,
-        "coordinates": coordinates,
-        "coordinate_units": {key: table.get_field(key).unit for key in coordinates},
-        "metadata": {
-            "coordinate_scale": coordinate_scale,
-            "bounds": bounds,
-            "requested_coordinates": {key: _coordinate(value) for key, value in requested.items()},
-            "field_metadata": dict(data.metadata),
-            "source_filepath": table.metadata.get("filepath"),
-        },
+    
+    values = np.asarray(values)
+    dims = (dims,) if isinstance(dims, str) else tuple(dims)
+    if any(not isinstance(dim, str) or not dim.strip() for dim in dims):
+        raise ValueError("维度名称必须是非空字符串")
+    if values.ndim != len(dims) or len(set(dims)) != len(dims):
+        raise ValueError("dims 须与数组维数一致且名称不重复")
+    if not np.issubdtype(values.dtype, np.number):
+        raise ValueError("插值数组必须为数值数组")
+    names = tuple(query)
+    if not names:
+        raise ValueError("query 至少须指定一个查询坐标")
+    if any(not isinstance(name, str) or not name.strip() for name in names):
+        raise ValueError("查询维度名称必须是非空字符串")
+    missing = set(names) - set(axes)
+    if missing:
+        raise ValueError(f"缺少查询轴的坐标: {sorted(missing)}")
+    requested = np.broadcast_arrays(*(np.asarray(query[name], dtype=float) for name in names))
+    brackets = {
+        name: _axis_weights(axes[name], coordinate, name, coordinate_scale, bounds)
+        for name, coordinate in zip(names, requested)
     }
 
+    # 将参与插值的维度移到前面，其余维度保持原顺序。
+    present = tuple(dim for dim in dims if dim in query)
+    remaining = tuple(dim for dim in dims if dim not in query)
+    for dim in present:
+        if np.size(axes[dim]) != values.shape[dims.index(dim)]:
+            raise ValueError(f"{dim} 坐标长度与数组对应维度不一致")
+    order = tuple(dims.index(dim) for dim in (*present, *remaining))
+    values = np.transpose(np.asarray(values, dtype=float), order)
+    query_shape = requested[0].shape
+    result = np.zeros(query_shape + values.shape[len(present):], dtype=float)
+    trailing = (1,) * len(remaining)
 
-def _get_point(table, field, temperature, mass_density, coordinate_scale, bounds):
-    data = _field(table, field)
-    temperature = _scalar(temperature, "temperature")
-    mass_density = _scalar(mass_density, "mass_density")
-    values, dims, coordinates = _interpolate(
-        table, data, temperature, mass_density, coordinate_scale, bounds,
-    )
-    return _result(
-        table, field, data, values, dims, coordinates,
-        {"temperature": temperature, "mass_density": mass_density}, coordinate_scale, bounds,
-    )
+    # 对各查询维度的相邻端点组合加权；权重为零的端点不参与，避免 0*NaN。
+    for corner in product((0, 1), repeat=len(present)):
+        indices = []
+        weight = np.ones(query_shape, dtype=float)
+        for name, side in zip(present, corner):
+            lower, upper, fraction, _ = brackets[name]
+            indices.append(upper if side else lower)
+            weight *= fraction if side else 1 - fraction
+        weight = weight.reshape(query_shape + trailing)
+        contribution = np.zeros_like(result)
+        np.multiply(values[tuple(indices)], weight, out=contribution, where=weight != 0)
+        result += contribution
 
-
-def _get_curve(table, field, temperature, mass_density, samples, coordinate_scale, bounds):
-    if (temperature is None) == (mass_density is None):
-        raise ValueError("temperature 和 mass_density 必须且只能指定一个固定值")
-    data = _field(table, field)
-    if temperature is None:
-        varying, fixed, fixed_value = "temperature", "mass_density", mass_density
-    else:
-        varying, fixed, fixed_value = "mass_density", "temperature", temperature
-    fixed_value = _scalar(fixed_value, fixed)
-    if samples is None:
-        samples = table[varying].copy()
-    else:
-        if np.iscomplexobj(samples):
-            raise ValueError("samples 必须是非空、有限的实数一维数组")
-        samples = np.asarray(samples, dtype=float)
-    if samples.ndim != 1 or samples.size == 0 or not np.all(np.isfinite(samples)):
-        raise ValueError("samples 必须是非空、有限的实数一维数组")
-    requested = {varying: samples, fixed: fixed_value}
-    values, remaining, actual = _interpolate(
-        table, data, requested["temperature"], requested["mass_density"], coordinate_scale, bounds,
-    )
-    coordinates = {varying: actual[varying], fixed: actual[fixed][0]}
-    result = _result(
-        table, field, data, values, (varying, *remaining), coordinates, requested,
-        coordinate_scale, bounds,
-    )
-    result["metadata"]["varying_axis"] = varying
-    return result
+    return result, remaining, {name: brackets[name][3] for name in names}

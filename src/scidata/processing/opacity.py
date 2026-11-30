@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from ._interpolation import _field, _get_curve, _get_point
+from ._query import _field, _get_curve, _get_point
 
 
 def get_opacity_spectrum(
@@ -17,7 +17,10 @@ def get_opacity_spectrum(
     data = _field(opacity, field)
     if set(data.dims) != {"temperature", "mass_density", "energy_group"}:
         raise ValueError("光谱提取要求字段包含且仅包含温度、质量密度和能群维度")
-    result = _get_point(opacity, field, temperature, mass_density, coordinate_scale, bounds)
+    result = _get_point(
+        opacity, field, {"temperature": temperature, "mass_density": mass_density},
+        coordinate_scale=coordinate_scale, bounds=bounds,
+    )
     result["coordinates"]["photon_energy_edge"] = opacity.photon_energy_edges.copy()
     result["coordinate_units"]["photon_energy_edge"] = opacity.get_field("photon_energy_edge").unit
     return result
@@ -46,8 +49,15 @@ def get_opacity_curve(
     else:
         raise ValueError("曲线提取仅支持二维灰字段或三维多群字段")
 
+    if (temperature is None) == (mass_density is None):
+        raise ValueError("temperature 和 mass_density 必须且只能指定一个固定值")
+    if temperature is None:
+        fixed, varying = {"mass_density": mass_density}, "temperature"
+    else:
+        fixed, varying = {"temperature": temperature}, "mass_density"
     result = _get_curve(
-        opacity, field, temperature, mass_density, samples, coordinate_scale, bounds,
+        opacity, field, fixed=fixed, varying=varying, samples=samples,
+        coordinate_scale=coordinate_scale, bounds=bounds,
     )
     if energy_group is not None:
         result["values"] = result["values"][:, energy_group].copy()

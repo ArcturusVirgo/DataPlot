@@ -33,8 +33,8 @@ def get_hydro_mesh(hydro, field, *, axes=None):
     data = hydro.get_field(field)
     if data.dims != ("cell",) or data.values.shape != (hydro.cell_count,):
         raise ValueError(f"{field} 必须是维度为 ('cell',) 的单元标量场")
-    if not np.issubdtype(data.values.dtype, np.number) or np.iscomplexobj(data.values):
-        raise ValueError(f"{field} 必须是实数物理量")
+    if not np.issubdtype(data.values.dtype, np.number):
+        raise ValueError(f"{field} 必须是数值物理量")
 
     grid = []
     for name in axes:
