@@ -1,6 +1,5 @@
-"""TOPS 多群不透明度文本及 HTML 输出读取。"""
+"""读取预处理后的 TOPS 多群不透明度纯文本。"""
 
-from html.parser import HTMLParser
 from pathlib import Path
 import re
 
@@ -10,39 +9,9 @@ from ..data import OpacityTable
 from ._common import ATOMIC_MASS_G, _elements, _normalize_fractions
 
 
-class _CodeText(HTMLParser):
-    """提取 code/pre 内容并保留换行，不依赖第三方 HTML 库。"""
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.parts = []
-        self.depth = 0
-
-    def handle_starttag(self, tag, attrs):
-        if tag in ("code", "pre"):
-            self.depth += 1
-        if self.depth and tag in ("br", "p", "div"):
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag):
-        if self.depth and tag in ("code", "pre"):
-            self.depth -= 1
-            self.parts.append("\n")
-
-    def handle_data(self, data):
-        if self.depth:
-            self.parts.append(data)
-
-
 def _read_lines(filepath):
+    """按 UTF-8 文本读取，去除 BOM、空行及行首行尾空白。"""
     text = Path(filepath).read_text(encoding="utf-8-sig")
-    if Path(filepath).suffix.lower() in (".html", ".htm"):
-        parser = _CodeText()
-        parser.feed(text)
-        parser.close()
-        text = "".join(parser.parts)
-        if not text.strip():
-            raise ValueError("TOPS HTML 中没有 code/pre 数据块")
     return [line.strip() for line in text.replace("\xa0", " ").splitlines() if line.strip()]
 
 
@@ -80,26 +49,38 @@ def _read_grid(lines, prefix):
 def read_tops_opacity(
     filepath, atomic_numbers, atomic_weights, *, last_group_edge, keep_raw=False,
 ) -> OpacityTable:
-    """读取 TOPS 输出，温度和光子能量由 keV 转为 eV。
+    """读取预处理后的 TOPS 纯文本，温度和光子能量由 keV 转为 eV。
 
+    文本应保留网格、材料组成和不透明度表的标题及数值行。
     last_group_edge 为必须显式提供的最后一个能群上边界，单位 eV。
     未知时可明确传入 np.inf；不自动猜测缺失边界。元素信息按文件顺序提供，
     原子量单位 u。keep_raw=True 时保留读入的数分数、质量分数和物理量源值。
     """
+    # 获得合法的原子序数和原子量
     numbers, weights = _elements(atomic_numbers, atomic_weights)
+
     lines = _read_lines(filepath)
+    # 检查文件头的材料组成数量与提供的元素数量一致
     for line in lines[:5]:
         match = re.search(r"Number of materials\s*=\s*(\d+)", line, flags=re.IGNORECASE)
         if match and int(match.group(1)) != len(numbers):
             raise ValueError("提供的元素数量与 TOPS 文件的材料组成数量不一致")
+
+    # 读取温度点
     temperature = _read_grid(lines, "Temperature grid used") * 1e3
+    # 读取密度点
     density = _read_grid(lines, "Density grid used")
+    # 读取光子能量群下边界
     lower_edges = _read_grid(lines, "Photon") * 1e3
+    # 获取网格点数目
     nt, nr, ng = len(temperature), len(density), len(lower_edges)
     upper = np.asarray(last_group_edge, dtype=float)
     if upper.ndim != 0:
         raise ValueError("last_group_edge 必须是单位 eV 的标量")
+    # 能群边界
     edges = np.append(lower_edges, upper)
+
+    # 创建 OpacityTable
     opacity = OpacityTable(
         temperature, density, edges,
         metadata={"filepath": str(filepath), "format": "TOPS", "last_group_edge": float(upper)},
@@ -109,23 +90,33 @@ def read_tops_opacity(
         "source_unit": "keV", "conversion_factor": 1e3, "last_edge_from_argument": True,
     })
 
+    # 获取材料信息所在行
     material_pos = _find_line(lines, "No. Fraction") + 1
     if material_pos + len(numbers) > len(lines):
         raise ValueError("TOPS 材料组成数据不完整")
     rows = [lines[material_pos + i].split() for i in range(len(numbers))]
     if any(len(row) < 3 for row in rows):
         raise ValueError("TOPS 材料行缺少数分数、质量分数或原子序数")
+    # TOPS 文件中读取到的原子序数
     file_numbers = np.array([int(row[2]) for row in rows])
     if not np.array_equal(file_numbers, numbers):
         raise ValueError("提供的原子序数及顺序与 TOPS 文件不一致")
+    
+    # 读取数分数和质量分数，归一化并检查一致性
+    # 原始的 数分数 和 质量分数
     raw_fractions = np.array([float(row[0].replace("D", "E").replace("d", "E")) for row in rows])
     raw_mass_fractions = np.array([float(row[1].replace("D", "E").replace("d", "E")) for row in rows])
+    # 归一化后的 数分数 和 质量分数
     fractions = _normalize_fractions(raw_fractions, len(numbers))
     mass_fractions = _normalize_fractions(raw_mass_fractions, len(numbers))
+    # 根据数分数和原子量计算预期的质量分数，并检查与文件中提供的质量分数是否一致
     expected_mass_fractions = _normalize_fractions(fractions * weights, len(numbers))
+
     # TOPS 已给出两种分数，容许文本舍入误差，但不以计算值替换源质量分数。
     if not np.allclose(mass_fractions, expected_mass_fractions, rtol=1e-4, atol=1e-6):
         raise ValueError("TOPS 的数分数和质量分数不一致，请检查提供的原子量及元素顺序")
+
+    # 添加材料组成和离子数密度字段到 OpacityTable
     opacity.set_elements(numbers, weights)
     opacity.add_field(
         "number_fraction", fractions,
@@ -145,6 +136,7 @@ def read_tops_opacity(
         opacity.add_raw_field("number_fraction", raw_fractions, ("element",), unit="1")
         opacity.add_raw_field("mass_fraction", raw_mass_fractions, ("element",), unit="1")
 
+    # 读取灰不透明度表
     gray_headers = [
         i for i, line in enumerate(lines)
         if line.lower().startswith("density") and "ross opa" in line.lower() and "planck opa" in line.lower()
@@ -173,6 +165,7 @@ def read_tops_opacity(
             if keep_raw:
                 opacity.add_raw_field(source, gray[:, :, column], ("temperature", "mass_density"), unit=unit)
 
+    # 读取多群不透明度表
     pos = _find_line(lines, "Multigroup opacities") + 1
     multigroup = np.empty((nt, nr, ng, 3))
     for it in range(nt):

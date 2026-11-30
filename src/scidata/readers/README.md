@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `read_cn4_eos` | `EosTable` | IONMIX4/CN4 的 EOS 部分 |
 | `read_cn4_opacity` | `OpacityTable` | IONMIX4/CN4 的多群不透明度部分 |
-| `read_tops_opacity` | `OpacityTable` | TOPS 文本，或含 code/pre 数据块的 HTML |
+| `read_tops_opacity` | `OpacityTable` | 预处理后的 TOPS 纯文本 |
 | `read_flash_hydro` | `HydroSnapshot` | FLASH 固定块布局、单元中心 HDF5 |
 
 ```python
@@ -89,7 +89,9 @@ TOPS 输出提供 Ng 个群下边界，因此 `last_group_edge` 是必须显式�
   mean_squared_charge。由调用者根据源文件说明解释灰 Planck 量。
 - 数据块按文件中的温度、密度顺序读取，能群行下边界须与网格一致。
 
-文本及 HTML 读取只依赖 NumPy 和 Python 标准库。
+输入为预处理后的 UTF-8 纯文本，须保留网格、材料组成和不透明度表的标题
+及数值行。读取时清理 BOM、空行及行首行尾空白，不根据文件扩展名切换解析方式。
+纯文本读取只依赖 NumPy 和 Python 标准库。
 
 ## FLASH
 
