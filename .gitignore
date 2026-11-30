@@ -2,3 +2,5 @@ Al/
 He/
 Other/
 __pycache__/
+.venv/
+/data/
