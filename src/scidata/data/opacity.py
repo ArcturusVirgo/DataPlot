@@ -13,6 +13,7 @@ class OpacityTable(Dataset):
     cm^2/g。这里只存储数据并检查维度、单位，不执行换算、插值或能群合并。
     """
 
+    # 默认坐标轴
     STANDARD_AXES = {
         "temperature": "eV",
         "mass_density": "g/cm^3",
@@ -22,14 +23,21 @@ class OpacityTable(Dataset):
     }
 
     STANDARD_FIELDS = {
+        # 原子序数、原子量
         "atomic_number": (("element",), "1"),
         "atomic_weight": (("element",), "u"),
+        # 质量分数
         "mass_fraction": (("element",), "1"),
+        # 数分数
         "number_fraction": (("element",), "1"),
+        # 离子数密度
         "ion_number_density": (("mass_density",), "cm^-3"),
+        # 平均电荷态
         "mean_charge": (("temperature", "mass_density"), "1"),
         "mean_squared_charge": (("temperature", "mass_density"), "1"),
+        # 各元素的平均电荷态
         "element_mean_charge": (("temperature", "mass_density", "element"), "1"),
+        # 不透明度
         "rosseland_opacity": (
             ("temperature", "mass_density", "energy_group"), "cm^2/g"
         ),
@@ -39,6 +47,7 @@ class OpacityTable(Dataset):
         "planck_emission_opacity": (
             ("temperature", "mass_density", "energy_group"), "cm^2/g"
         ),
+        # 灰不透明度
         "gray_rosseland_opacity": (("temperature", "mass_density"), "cm^2/g"),
         "gray_planck_opacity": (("temperature", "mass_density"), "cm^2/g"),
     }
@@ -105,6 +114,7 @@ class OpacityTable(Dataset):
                 raise ValueError(f"{name} 的维度应为 {standard_dims}，单位应为 {standard_unit}")
         elif dims is None or unit is None:
             raise ValueError("自定义字段必须显式给出 dims 和 unit")
+        
         super().add_field(name, values, dims, unit=unit, description=description, metadata=metadata)
 
     def set_elements(self, atomic_numbers, atomic_weights):

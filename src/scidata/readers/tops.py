@@ -7,7 +7,7 @@ import re
 import numpy as np
 
 from ..data import OpacityTable
-from ._common import ATOMIC_MASS_G, _add_composition, _elements, _number_fractions
+from ._common import ATOMIC_MASS_G, _elements, _normalize_fractions
 
 
 class _CodeText(HTMLParser):
@@ -119,18 +119,31 @@ def read_tops_opacity(
     if not np.array_equal(file_numbers, numbers):
         raise ValueError("提供的原子序数及顺序与 TOPS 文件不一致")
     raw_fractions = np.array([float(row[0].replace("D", "E").replace("d", "E")) for row in rows])
-    fractions = _number_fractions(raw_fractions, len(numbers))
-    _add_composition(opacity, numbers, weights, fractions, source_name="No. Fraction")
+    raw_mass_fractions = np.array([float(row[1].replace("D", "E").replace("d", "E")) for row in rows])
+    fractions = _normalize_fractions(raw_fractions, len(numbers))
+    mass_fractions = _normalize_fractions(raw_mass_fractions, len(numbers))
+    expected_mass_fractions = _normalize_fractions(fractions * weights, len(numbers))
+    # TOPS 已给出两种分数，容许文本舍入误差，但不以计算值替换源质量分数。
+    if not np.allclose(mass_fractions, expected_mass_fractions, rtol=1e-4, atol=1e-6):
+        raise ValueError("TOPS 的数分数和质量分数不一致，请检查提供的原子量及元素顺序")
+    opacity.set_elements(numbers, weights)
+    opacity.add_field(
+        "number_fraction", fractions,
+        metadata={"source_name": "No. Fraction", "source_unit": "1",
+                  "fraction_type": "number", "operation": "normalize"},
+    )
+    opacity.add_field(
+        "mass_fraction", mass_fractions,
+        metadata={"source_name": "Mass Fraction", "source_unit": "1",
+                  "fraction_type": "mass", "operation": "normalize"},
+    )
     opacity.add_field(
         "ion_number_density", density / (np.dot(fractions, weights) * ATOMIC_MASS_G),
         metadata={"derived_from": ("mass_density", "number_fraction", "atomic_weight")},
     )
     if keep_raw:
         opacity.add_raw_field("number_fraction", raw_fractions, ("element",), unit="1")
-        opacity.add_raw_field(
-            "mass_fraction", [float(row[1].replace("D", "E").replace("d", "E")) for row in rows],
-            ("element",), unit="1",
-        )
+        opacity.add_raw_field("mass_fraction", raw_mass_fractions, ("element",), unit="1")
 
     gray_headers = [
         i for i, line in enumerate(lines)

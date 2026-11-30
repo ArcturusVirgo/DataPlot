@@ -13,11 +13,13 @@ class CellMesh:
     数组复制后设为只读，避免网格变化导致已绑定的物理量错位。
     """
 
+    # 坐标系统及其对应的坐标名称，按维数升序排列
     COORDINATE_SYSTEMS = {
         "cartesian": (("x",), ("x", "y"), ("x", "y", "z")),
         "cylindrical": (("r",), ("r", "z"), ("r", "theta", "z")),
         "spherical": (("r",), ("r", "theta"), ("r", "theta", "phi")),
     }
+    # 坐标名称对应的默认单位，长度单位为 cm，角度单位为 rad
     COORDINATE_UNITS = {
         "x": "cm", "y": "cm", "z": "cm", "r": "cm",
         "theta": "rad", "phi": "rad",
@@ -27,6 +29,8 @@ class CellMesh:
                  level=None, block_id=None, metadata=None):
         if geometry not in self.COORDINATE_SYSTEMS:
             raise ValueError(f"不支持的坐标系 {geometry!r}")
+
+        # 查找符合几何约定的坐标名称，确保中心与宽度的坐标名一致
         names = next((
             names for names in self.COORDINATE_SYSTEMS[geometry]
             if set(names) == set(centers)
@@ -34,6 +38,7 @@ class CellMesh:
         if not names or set(widths) != set(names):
             raise ValueError(f"{geometry}: 中心与宽度的坐标名必须一致且符合坐标系约定")
 
+        # 检查中心与宽度的有效性，确保所有方向的单元数量一致
         center_data, width_data = {}, {}
         cell_count = None
         for name in names:

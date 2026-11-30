@@ -3,13 +3,15 @@
 import numpy as np
 
 from ..data import EosTable, OpacityTable
-from ._common import ATOMIC_MASS_G, J_TO_ERG, _add_composition, _elements, _number_fractions
+from ._common import ATOMIC_MASS_G, J_TO_ERG, _add_composition, _elements, _normalize_fractions
 
 
 _EOS_NAMES = (
     "zbar", "dzdt", "pion", "pele", "dpidt", "dpedt",
     "eion", "eele", "cvion", "cvele", "deidn", "deedn",
 )
+
+# var_name : ( field_name, factor, unit, source_unit)
 _EOS_SPECS = {
     "zbar": ("mean_charge", 1.0, "1", "1"),
     "dzdt": ("mean_charge_temperature_derivative", 1.0, "1/eV", "1/eV"),
@@ -57,15 +59,20 @@ def _read_header(stream, atomic_numbers, atomic_weights):
     numbers, weights = _elements(atomic_numbers, atomic_weights)
     line = stream.readline()
     try:
+        # 温度密度点数
         nt, nr = int(line[:10]), int(line[10:20])
+        # 原子序数
         file_numbers = np.array([int(value) for value in stream.readline()[21:].split()])
+        # 组分数
         raw_fractions = np.array([
             float(value.replace("D", "E").replace("d", "E"))
             for value in stream.readline()[21:].split()
         ])
+        # 群数
         group_tokens = stream.readline().split()
         if len(group_tokens) != 1:
             raise ValueError("仅支持 IONMIX4 的单整数能群头信息")
+        # 群数
         ng = int(group_tokens[0])
     except (ValueError, IndexError) as error:
         raise ValueError("无法读取 CN4/IONMIX4 文件头") from error
@@ -73,9 +80,14 @@ def _read_header(stream, atomic_numbers, atomic_weights):
         raise ValueError("CN4 温度、密度点数须为正数，能群数不能为负数")
     if not np.array_equal(file_numbers, numbers):
         raise ValueError("提供的原子序数及其顺序与 CN4 文件不一致")
-    fractions = _number_fractions(raw_fractions, len(numbers))
+    
+    # 归一化组分
+    fractions = _normalize_fractions(raw_fractions, len(numbers))
+    # 温度网格点
     temperature = _read_values(stream, nt, "temperature")
+    # 数密度网格点
     nion = _read_values(stream, nr, "ion_number_density")
+    # 质量密度网格点
     density = nion * np.dot(fractions, weights) * ATOMIC_MASS_G
     return {
         "nt": nt, "nr": nr, "ng": ng, "numbers": numbers, "weights": weights,
@@ -85,14 +97,22 @@ def _read_header(stream, atomic_numbers, atomic_weights):
 
 
 def _add_material(table, header, keep_raw):
+    """
+    table: EosTable 或 OpacityTable
+    header: _read_header() 返回的字典
+    keep_raw: 是否保留源文件的原始数值
+    """
+    # 添加材料的 数分数 和 质量分数
     _add_composition(
         table, header["numbers"], header["weights"], header["fractions"],
-        source_name="fracsp",
+        fraction_type="number", source_name="fracsp",
     )
+    # 添加总的离子数密度字段
     table.add_field(
         "ion_number_density", header["nion"],
         metadata={"source_name": "nion", "source_unit": "cm^-3"},
     )
+    # 添加原本的字段
     if keep_raw:
         table.add_raw_field("fracsp", header["raw_fractions"], ("element",), unit="1")
         table.add_raw_field("nion", header["nion"], ("mass_density",), unit="cm^-3")
@@ -106,18 +126,26 @@ def read_cn4_eos(filepath, atomic_numbers, atomic_weights, *, keep_raw=False) ->
     保留未转换的源数值。导数作为有明确单位的自定义字段保存。
     """
     with open(filepath, encoding="ascii") as stream:
+        # 读取文件头
         header = _read_header(stream, atomic_numbers, atomic_weights)
-        tables = {
-            name: _read_values(stream, header["nt"] * header["nr"], name)
-            .reshape(header["nr"], header["nt"]).T
-            for name in _EOS_NAMES
-        }
+        # 读取数据表
+        tables = {}
+        for name in _EOS_NAMES:
+            values = _read_values(stream, header["nt"] * header["nr"], name)
+            tables[name] = values.reshape(header["nr"], header["nt"]).T
 
+    # 至此，tables 中包含了 所有 EOS 数值表，形状为 (nt, nr)，对应温度和密度网格
+    # header 中包含了温度、密度网格点及元素信息
+    # 下面开始创建 EosTable 对象，并将各个字段添加进去
     eos = EosTable(
         header["temperature"], header["mass_density"],
         metadata={"filepath": str(filepath), "format": "CN4", "energy_group_count": header["ng"]},
     )
+
+    # 添加 header 中包含的信息
     _add_material(eos, header, keep_raw)
+
+    # 添加其他信息
     dims = ("temperature", "mass_density")
     for source, (target, factor, unit, source_unit) in _EOS_SPECS.items():
         metadata = {"source_name": source, "source_unit": source_unit, "conversion_factor": factor}
@@ -143,6 +171,7 @@ def read_cn4_opacity(filepath, atomic_numbers, atomic_weights, *, keep_raw=False
     三种字段；不会把其中一种填充为另一种。
     """
     with open(filepath, encoding="ascii") as stream:
+        # 读取文件头
         header = _read_header(stream, atomic_numbers, atomic_weights)
         if header["ng"] == 0:
             raise ValueError("CN4 文件没有多群不透明度")
@@ -150,12 +179,17 @@ def read_cn4_opacity(filepath, atomic_numbers, atomic_weights, *, keep_raw=False
             for _ in range((header["nt"] * header["nr"] + 3) // 4):
                 if not stream.readline():
                     raise ValueError(f"CN4 跳过 EOS 字段 {name} 时文件提前结束")
+        # 读取能群边界
         edges = _read_values(stream, header["ng"] + 1, "photon_energy_edges")
+
+        # 创建 OpacityTable 对象
         opacity = OpacityTable(
             header["temperature"], header["mass_density"], edges,
             metadata={"filepath": str(filepath), "format": "CN4"},
         )
+        # 添加材料信息
         _add_material(opacity, header, keep_raw)
+
         for source, target in (
             ("rosseland", "rosseland_opacity"),
             ("planck_absorb", "planck_absorption_opacity"),
@@ -168,4 +202,5 @@ def read_cn4_opacity(filepath, atomic_numbers, atomic_weights, *, keep_raw=False
                 opacity.add_raw_field(
                     source, values, ("temperature", "mass_density", "energy_group"), unit="cm^2/g",
                 )
+                
     return opacity

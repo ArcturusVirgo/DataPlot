@@ -1,56 +1,84 @@
-import matplotlib.pyplot as plt
+# ===========================================================================
+# Field
+# ===========================================================================
+# from src.scidata.data.field import Field
 
-
-from DataParser.eos.parser.cn4 import read_cn4_eos
-
-from DataParser.opacity.parser.cn4 import read_cn4_opacity
-from DataParser.opacity.parser.tops import read_tops_opacity
-from DataParser.opacity.spectrum import get_opacity_spectrum
-from DataParser.hydro.parser.flash import read_flash_hydro
-from DataParser.hydro.plot import plot_pcolormesh
-
-# eos = read_cn4_eos(
-#     filepath="./Al/al-imx-003.cn4",
-#     atomic_numbers=[13],
-#     atomic_weights=[26.9815385]
+# field = Field(
+#     values=[[1, 2], [3, 4]],
+#     dims=["x", "y"],
+#     unit="m",
+#     description="test field",
+#     metadata={"source": "simulation"},
 # )
 
-# opacity1 = read_cn4_opacity(
-#     filepath="./Al/ionmxout.cn4",
-#     # filepath="./Al/al-imx-003.cn4",
-#     atomic_numbers=[13],
-#     atomic_weights=[26.9815385]
-# )
+# print(field)
+# print(field.values)
+# print(field.dims)
+# print(field.unit)
+# print(field.description)
 
 
-# opacity2 = read_cn4_opacity(
-#     # filepath="./Al/ionmxout.cn4",
-#     filepath="./Al/al-imx-003.cn4",
-#     atomic_numbers=[13],
-#     atomic_weights=[26.9815385]
-# )
+# ===========================================================================
+# Dataset
+# ===========================================================================
+# from src.scidata.data.dataset import Dataset
 
-# opacity3 = read_tops_opacity(
-#     filepath="./Al/Al-Opacity-TOPS.tops",
-#     atomic_numbers=[13],
-#     atomic_weights=[26.9815385],
+# dataset = Dataset()
+# dataset.add_axis("x", [0, 1, 2, 3], unit="m", description="x axis")
+# dataset.add_axis("y", [0, 1, 2, 3], unit="m", description="x axis")
 
-#     last_group_edge_eV=1e5
-# )
+# dataset.add_field("temperature", [3, 4, 5, 6], dims=["x"], unit="K", description="temperature field")
 
-# res1 = get_opacity_spectrum(opacity1, 500, 0.01)
-# res2 = get_opacity_spectrum(opacity2, 500, 0.01)
-# res3 = get_opacity_spectrum(opacity3, 500, 0.01)
+# print(dataset.get_field("x"))
+# print(dataset.get_field("temperature").values)
+# print(dataset["x"])
+# print(dataset["temperature"])
+# print(dataset.sizes)
 
-fig = plt.figure()
-ax = fig.add_subplot()
-# ax.stairs(res3['kappa_planck_abs'], edges=res3['energy_edges'], baseline=None, label=f'{res3["temperature"]}-{res3["density"]}-TOPS')
-# ax.stairs(res2['kappa_planck_abs'], edges=res2['energy_edges'], baseline=None, label=f'{res2["temperature"]}-{res2["density"]}-FLASH')
-# ax.set_xscale('log')
-# ax.set_yscale('log')
-# ax.legend()
+# ===========================================================================
+# Mesh
+# ===========================================================================
 
-hydro = read_flash_hydro("./Other/lasslab_hdf5_plt_cnt_0013")
-plot_pcolormesh(ax, hydro, "tele", cmap="jet")
+# 该部分没有测试
 
-plt.show()
+
+# ===========================================================================
+# EosTable
+# ===========================================================================
+
+# 该部分没有测试
+
+
+# ===========================================================================
+# OpacityTable
+# ===========================================================================
+
+# 该部分没有测试
+
+
+
+
+# ===========================================================================
+# read_cn4_eos
+# ===========================================================================
+
+from src.scidata.readers import read_cn4_eos
+
+read_cn4_eos('./data/al-imx-003.cn4', atomic_numbers=[13], atomic_weights=[26.9815385])
+
+
+# ===========================================================================
+# read_cn4_opacity
+# ===========================================================================
+
+from src.scidata.readers import read_cn4_opacity
+
+read_cn4_opacity('./data/al-imx-003.cn4', atomic_numbers=[13], atomic_weights=[26.9815385])
+
+
+
+
+
+
+
+

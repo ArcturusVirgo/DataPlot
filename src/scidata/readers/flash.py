@@ -150,12 +150,16 @@ def _add_species(snapshot, read_field, species):
     ):
         raise ValueError("species 须包含完整的元素质量分数，且每个单元的分数和须为 1")
     snapshot.set_elements(numbers, weights)
-    snapshot.add_field("mass_fraction", fractions, metadata={"source_names": names, "source_unit": "1"})
+    snapshot.add_field(
+        "mass_fraction", fractions,
+        metadata={"source_names": names, "source_unit": "1",
+                  "fraction_type": "mass", "operation": "identity"},
+    )
     number_fractions = fractions / weights
     number_fractions /= number_fractions.sum(axis=1, keepdims=True)
     snapshot.add_field(
         "number_fraction", number_fractions,
-        metadata={"derived_from": ("mass_fraction", "atomic_weight")},
+        metadata={"derived_from": ("mass_fraction", "atomic_weight"), "operation": "mass_to_number"},
     )
 
 

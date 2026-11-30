@@ -14,31 +14,43 @@ class HydroSnapshot(Dataset):
     """
 
     STANDARD_FIELDS = {
+        # 原子序数 原子量
         "atomic_number": (("element",), "1"),
         "atomic_weight": (("element",), "u"),
+        # 组分分数
         "mass_fraction": (("cell", "element"), "1"),
         "number_fraction": (("cell", "element"), "1"),
+        # 各元素平均电荷态
         "element_mean_charge": (("cell", "element"), "1"),
+        # 质量密度
         "mass_density": (("cell",), "g/cm^3"),
+        # 温度
         "temperature": (("cell",), "eV"),
+        # 电子温度
         "electron_temperature": (("cell",), "eV"),
+        # 离子温度
         "ion_temperature": (("cell",), "eV"),
+        # 辐射场温度
         "radiation_temperature": (("cell",), "eV"),
+        # 速度
         "velocity_x": (("cell",), "cm/s"),
         "velocity_y": (("cell",), "cm/s"),
         "velocity_z": (("cell",), "cm/s"),
         "velocity_r": (("cell",), "cm/s"),
         "velocity_theta": (("cell",), "cm/s"),
         "velocity_phi": (("cell",), "cm/s"),
+        # 压强
         "material_pressure": (("cell",), "dyn/cm^2"),
         "electron_pressure": (("cell",), "dyn/cm^2"),
         "ion_pressure": (("cell",), "dyn/cm^2"),
         "radiation_pressure": (("cell",), "dyn/cm^2"),
+        # 能量密度
         "specific_internal_energy": (("cell",), "erg/g"),
         "specific_total_energy": (("cell",), "erg/g"),
         "specific_ion_internal_energy": (("cell",), "erg/g"),
         "specific_electron_internal_energy": (("cell",), "erg/g"),
         "specific_radiation_energy": (("cell",), "erg/g"),
+        # 平均电荷态
         "mean_charge": (("cell",), "1"),
     }
 

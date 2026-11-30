@@ -24,6 +24,12 @@ from scidata.readers import (
 raw_fields；传入 True 时额外保留已映射的源数值。raw_fields 的数组已按新
 数据对象维度排列，保留源物理量数值与单位，不是整个源文件的逐字副本。
 
+固定材料组成的内部 `_add_composition` 要求显式指定源分数类型：
+`fraction_type="number"` 表示数分数，`fraction_type="mass"` 表示质量分数。
+输入先归一化，再根据原子量计算另一种分数；不根据分数和或数值猜测类型。
+源分数和推导结果分别记录来源及转换操作。通用 `_normalize_fractions` 仅负责
+检查和归一化，不区分分数类型。该全局一维组成接口不用于 FLASH 单元组分。
+
 ## CN4
 
 ```python
@@ -73,7 +79,10 @@ TOPS 输出提供 Ng 个群下边界，因此 `last_group_edge` 是必须显式�
 
 - 读取温度、密度、材料组成和多群数据；灰表存在时读取灰量及电荷态信息。
 - 温度和群下边界由 keV 转为 eV。密度为 g/cm³，不透明度为 cm²/g。
-- 材料组成的原子序数和顺序须与调用参数一致。由组成和密度推导离子数密度。
+- 材料组成的原子序数和顺序须与调用参数一致。分别读取并归一化源数分数和
+  质量分数，不以计算值替换源质量分数；根据原子量检查两者一致性，容许
+  文本舍入误差（rtol=1e-4、atol=1e-6）。keep_raw=True 时保留两种未归一化
+  的源数值。由数分数、原子量和密度推导离子数密度。
 - 多群 Rosseland、Planck 列分别映射为 rosseland_opacity、
   planck_absorption_opacity；不自动生成缺失的 Planck 发射量。
 - 灰表映射为 gray_rosseland_opacity、gray_planck_opacity、mean_charge 和

@@ -13,25 +13,36 @@ class EosTable(Dataset):
     本类负责存储及维度、单位检查，不执行解析、换算、插值或物理量推导。
     """
 
+    # 标准坐标轴及其默认单位
     STANDARD_AXES = {
         "temperature": "eV",
         "mass_density": "g/cm^3",
         "element": "1",
     }
 
+    # name : (dims, unit)
     STANDARD_FIELDS = {
+        # 原子序数
         "atomic_number": (("element",), "1"),
+        # 原子量
         "atomic_weight": (("element",), "u"),
+        # 质量分数
         "mass_fraction": (("element",), "1"),
+        # 数分数
         "number_fraction": (("element",), "1"),
+        # 总的离子数密度
         "ion_number_density": (("mass_density",), "cm^-3"),
+        # 电子数密度
         "electron_number_density": (("temperature", "mass_density"), "cm^-3"),
+        # 压强
         "material_pressure": (("temperature", "mass_density"), "dyn/cm^2"),
         "electron_pressure": (("temperature", "mass_density"), "dyn/cm^2"),
         "ion_pressure": (("temperature", "mass_density"), "dyn/cm^2"),
+        # 比内能
         "specific_internal_energy": (("temperature", "mass_density"), "erg/g"),
         "specific_electron_internal_energy": (("temperature", "mass_density"), "erg/g"),
         "specific_ion_internal_energy": (("temperature", "mass_density"), "erg/g"),
+        # 比热容
         "specific_heat_capacity_at_constant_volume": (
             ("temperature", "mass_density"), "erg/g/eV"
         ),
@@ -41,7 +52,9 @@ class EosTable(Dataset):
         "specific_ion_heat_capacity_at_constant_volume": (
             ("temperature", "mass_density"), "erg/g/eV"
         ),
+        # !!! 平均电离态 !!!
         "mean_charge": (("temperature", "mass_density"), "1"),
+        # 各元素平均电离态
         "element_mean_charge": (("temperature", "mass_density", "element"), "1"),
     }
 
@@ -95,6 +108,7 @@ class EosTable(Dataset):
                 raise ValueError(f"{name} 的维度应为 {standard_dims}，单位应为 {standard_unit}")
         elif dims is None or unit is None:
             raise ValueError("自定义字段必须显式给出 dims 和 unit")
+        
         super().add_field(name, values, dims, unit=unit, description=description, metadata=metadata)
 
     def set_elements(self, atomic_numbers, atomic_weights):
