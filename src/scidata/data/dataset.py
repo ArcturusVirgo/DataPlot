@@ -60,6 +60,18 @@ class Dataset:
         self._check_shape(name, data)
         self.raw_fields[name] = data
 
+    def list_fields(self, *, dims=None):
+        """按添加顺序返回标准/自定义字段名称，不包含坐标轴及 raw_fields。
+
+        dims 为 None 时返回全部字段；指定时按维度及其顺序精确匹配。
+        例如 dims=("cell",) 筛选单元标量场，也可简写为 dims="cell"。
+        此方法仅筛选维度，不检查具体处理函数对数值类型等条件的要求。
+        """
+        if dims is None:
+            return list(self.fields)
+        dims = (dims,) if isinstance(dims, str) else tuple(dims)
+        return [name for name, field in self.fields.items() if field.dims == dims]
+
     def get_field(self, name):
         """获取标准/自定义字段或坐标轴的完整 Field。"""
         if name in self.axes:

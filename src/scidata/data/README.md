@@ -59,6 +59,20 @@
 
 ## 标准字段与源字段
 
+所有 Dataset 子类均可使用 `list_fields()` 查看当前对象中已有的字段：
+
+```python
+hydro.list_fields()                  # 全部标准/自定义字段名称
+hydro.list_fields(dims=("cell",))     # 筛选单元标量场，也可传 dims="cell"
+eos.list_fields()                    # EOS 数据中已有的字段
+opacity.list_fields()                # 不透明度数据中已有的字段
+```
+
+返回独立的名称列表，顺序与字段添加顺序一致，不包含坐标轴及 `raw_fields`。
+`dims` 按维度及排列顺序精确匹配，未匹配到时返回空列表；仅检查维度，
+具体处理函数仍可能对数值类型等有额外要求。字段单位、说明等通过
+`get_field(name)` 查看。
+
 标准字段和自定义物理量位于 `fields`，需要原样保留的源字段位于
 `raw_fields`，两者允许同名。源字段也应按本对象的 cell/element 等维度
 排列；raw_fields 不是源文件内部任意形状数据的完整镜像。

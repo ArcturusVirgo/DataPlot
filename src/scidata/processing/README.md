@@ -6,7 +6,7 @@
 from scidata.processing import (
     get_eos_point, get_eos_curve,
     get_opacity_spectrum, get_opacity_curve,
-    get_hydro_mesh,
+    get_hydro_point, get_hydro_line, get_hydro_mesh,
 )
 ```
 
@@ -20,7 +20,7 @@ SciPy 或 Matplotlib。只查询标准/自定义字段，不直接查询 raw_fie
 - `_query.py`：从数据对象提取字段，组织点查询、曲线和结果元信息；查询哪些
   坐标、固定哪些参数、沿哪个轴采样，全部由调用者传入。
 - `eos.py`、`opacity.py`：保留温度和质量密度的领域约定，以及能群选择等逻辑。
-- `hydro.py`：整理空间单元的二维公共网格，不使用参数表插值内核。
+- `hydro.py`：空间单元的点查询、线采样及二维公共网格整理，不使用参数表插值内核。
 
 底层内部接口为：
 
@@ -128,6 +128,35 @@ result = get_opacity_curve(
 不接受该参数。结果 values 为一维数组。选中能群的编号保存在 coordinates，
 能量上下边界保存在 metadata["photon_energy_interval"]，单位由
 metadata["photon_energy_unit"] 给出。固定参数与 samples 的规则同 EOS 曲线。
+
+## 流体点查询和线采样
+
+```python
+point = get_hydro_point(hydro, "electron_temperature", point=(0.01, 0.02))
+temperature = point["values"].item()
+
+line = get_hydro_line(
+    hydro, "electron_temperature", start=(0.01, 0.02), end=(0.05, 0.02), num=300,
+)
+ax.plot(line["coordinates"]["x"], line["values"])
+```
+
+两者均支持一至三维网格的 `(cell,)` 数值标量场，直接返回采样点所在单元的
+原始值，不进行空间插值。位置按 `hydro.coordinate_names` 的顺序给出，
+长度单位 cm、角度单位 rad；一维位置写作 `(x,)`。
+
+点查询的 `values` 为零维数组，`dims` 为 `()`，`cell_indices` 为所在单元的
+整数索引。查询位置不在任何单元内（包括网格空缺）时抛出 `ValueError`。
+
+线采样包含起终点，`num` 为至少 2 的整数，默认 200。`values` 为形状
+`(num,)` 的遮罩数组，`dims` 为 `('sample',)`。网格外、空缺及非有限值被遮罩，
+`cell_indices` 为各点所在单元的索引，无对应单元时为 -1。
+`coordinates` 包含各方向的采样坐标及从 0 到 1 的无量纲 `sample`。
+均匀采样不保证命中路径经过的所有细单元，可根据网格尺度增大 `num`。
+
+单元上下边界均包含在内，共享边界或重叠区域取输入顺序中最后一个单元。
+柱/球坐标下直接使用原坐标；线采样在坐标参数中线性连接，不转换为
+笛卡尔空间的直线，也不自动处理角度周期。
 
 ## 二维流体网格
 
